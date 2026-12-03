@@ -27,7 +27,7 @@ Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학�
 - Self-Attention, Multi-Head Attention, Feed Forward Network 설계
 - 모델 크기 확장 및 Dropout 정규화를 통한 과적합 제어
 - Learning Rate 탐색 및 Custom BPE Subword Tokenizer 도입 비교
-- 학습 파이프라인 최적화(FlashAttention, Weight Tying, LR Scheduler) 및 한국어 데이터셋 확장
+- 학습 파이프라인 최적화(FlashAttention, Weight Tying, LR Scheduler) 및 최신 LLM 구조 확장
 
 ---
 
@@ -44,14 +44,14 @@ Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학�
    - Token Embedding + Position Embedding
    - Embedding Dropout (`0.2`)
 3. **Causal Multi-Head Self-Attention**
-   - Query, Key, Value 선형 변환 및 Scaled Dot-Product Attention
+   - Query, Key, Value 선형 변환 및 Scaled Dot-Product Attention (`F.scaled_dot_product_attention`)
    - 미래 토큰 참조를 차단하는 Causal Masking 적용
 4. **Feed Forward Network (FFN)**
    - Linear (`n_embd` → `4 * n_embd` → `n_embd`), 활성화 함수(`ReLU` / `GELU`), Dropout (`0.2`)
 5. **Transformer Block (Pre-LN)**
    - Layer Normalization → Attention / FFN → Residual Connection
 6. **Language Model Head**
-   - 다음 토큰의 로짓(Logits) 예측 및 Autoregressive Text Generation (`Temperature` 샘플링)
+   - Weight Tying(입력 임베딩·출력층 가중치 공유) 적용 및 Autoregressive Text Generation (`Temperature` 샘플링)
 
 ---
 
@@ -59,17 +59,17 @@ Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학�
 
 실험 단계별 주요 모델 설정 비교입니다.
 
-| Parameter | Baseline | Scaled (Char) | Custom BPE |
-| :--- | :---: | :---: | :---: |
-| **Tokenizer** | Character | Character | Byte-Level BPE |
-| **Vocabulary Size** | 65 | 65 | 1,000 |
-| **Embedding Dimension (`n_embd`)** | 128 | 256 | 256 |
-| **Attention Heads (`num_heads`)** | 4 | 8 | 8 |
-| **Transformer Blocks (`num_layers`)** | 4 | 6 | 6 |
-| **Batch Size / Block Size** | 64 / 128 | 64 / 128 | 64 / 128 |
-| **Dropout / Embedding Dropout** | - | 0.2 / 0.2 | 0.2 / 0.2 |
-| **Learning Rate** | 3e-4 | 3e-4 | 3e-4 |
-| **Parameters** | 824,897 | 4,800,577 | 5,280,232 |
+| Parameter | Baseline | Scaled (Char) | Custom BPE (`#8`) | Optimized BPE (`#9`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Tokenizer** | Character | Character | Byte-Level BPE | Byte-Level BPE |
+| **Vocabulary Size** | 65 | 65 | 1,000 | 1,000 |
+| **Embedding Dimension (`n_embd`)** | 128 | 256 | 256 | 256 |
+| **Attention Heads (`num_heads`)** | 4 | 8 | 8 | 8 |
+| **Transformer Blocks (`num_layers`)** | 4 | 6 | 6 | 6 |
+| **FFN Activation** | ReLU | ReLU | ReLU | **GELU** |
+| **Weight Tying** | X | X | X | **O** |
+| **Learning Rate** | 3e-4 | 3e-4 | 3e-4 | **3e-4 → 3e-5 (Cosine)** |
+| **Parameters** | 824,897 | 4,800,577 | 5,280,232 | **5,024,232** |
 
 ---
 
@@ -128,6 +128,20 @@ Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학�
 
 ---
 
+### 4.5 Training Optimization & Model Lightweighting (`#9`)
+이슈 `#8`에서 확인된 학습 시간 저하, 파라미터 증가, 후반부 과적합 문제를 해결하기 위해 **FlashAttention(`F.scaled_dot_product_attention`), Weight Tying, `GELU`, `CosineAnnealingLR`, Gradient Clipping, Best Checkpoint 저장(`best_bpe_model.pt`)**을 적용했습니다.
+
+| Metric | Custom BPE (`#8`) | Optimized BPE (`#9`) | Improvement |
+| :--- | :---: | :---: | :--- |
+| **Total Parameters** | 5,280,232 | **5,024,232** | **-4.85% (-256,000 params)** |
+| **Best Validation Loss** | 3.3234 (Step 4,000) | **3.3071 (Step 2,500)** | **최저점 갱신 및 조기 달성** |
+| **Training Time (10,000 Iter)** | 1,796.31 sec | **1,287.38 sec** | **-28.3% 속도 개선** |
+| **Inference Checkpoint** | Step 10,000 | **Step 2,500 (Best)** | 과적합 전 최적 모델 사용 |
+
+- **결론**: 병렬 어텐션과 가중치 공유를 통해 더 적은 파라미터와 짧은 학습 시간으로 최고 검증 손실을 갱신하고, 최적 시점 가중치 복원 파이프라인을 확립했습니다.
+
+---
+
 ## 5. Project Structure
 
 ```text
@@ -150,62 +164,60 @@ mini-GPT/
 ├── README.md
 │
 └── requirements.txt
+```
 
-6. Development Environment
-Language & Framework: Python 3, PyTorch
+---
 
-Tokenizer: HuggingFace tokenizers
+## 6. Development Environment
 
-Hardware / Platform: Google Colab (Tesla T4 GPU, CUDA)
+- **Language & Framework**: Python 3, PyTorch
+- **Tokenizer**: HuggingFace `tokenizers`
+- **Hardware / Platform**: Google Colab (Tesla T4 GPU, CUDA)
+- **Version Control**: Git / GitHub
 
-Version Control: Git / GitHub
+### Dataset
 
-Dataset
-Tiny Shakespeare (1,115,394 characters)
+Tiny Shakespeare (`1,115,394` characters)  
+[https://github.com/karpathy/char-rnn](https://github.com/karpathy/char-rnn)
 
-https://github.com/karpathy/char-rnn
+---
 
-7. Roadmap
-[x] Tiny Shakespeare 데이터셋 준비
+## 7. Roadmap
 
-[x] Character-level Tokenizer 구현
+- [x] Tiny Shakespeare 데이터셋 준비
+- [x] Character-level Tokenizer 구현
+- [x] Self-Attention & Multi-Head Attention 구현
+- [x] Feed Forward Network & Transformer Block 구현
+- [x] GPT Language Model 구현
+- [x] 3,000회 / 10,000회 Baseline 학습 실험
+- [x] 모델 크기 변경 및 Dropout 정규화 실험
+- [x] Learning Rate 비교 실험 (`1e-4`, `3e-4`, `5e-4`) (`#7`)
+- [x] Custom BPE Tokenizer 도입 및 성능 비교 (`#8`)
+- [x] 학습 최적화 및 모델 경량화 (FlashAttention, Weight Tying, Cosine Annealing, Best Checkpoint) (`#9`)
+- [ ] 최신 LLM 아키텍처 현대화 (RoPE, RMSNorm, SwiGLU) (`#10`, 진행 중)
+- [ ] 한국어 데이터셋 학습 적용
+- [ ] 최종 모델 성능 종합 비교 및 분석
 
-[x] Self-Attention & Multi-Head Attention 구현
+---
 
-[x] Feed Forward Network & Transformer Block 구현
+## 8. Future Plans
 
-[x] GPT Language Model 구현
+1. **최신 LLM 아키텍처 현대화 (`#10`)**: RoPE(Rotary Position Embedding), RMSNorm, SwiGLU를 적용하여 현대 오픈소스 LLM(Llama/Gemma 계열) 구조로 업그레이드 및 성능 검증
+2. **한국어 말뭉치 사전학습**: 완성된 아키텍처와 한국어 전용 Custom BPE(`vocab_size` 확장)를 적용한 한국어 텍스트 생성 실험
+3. **최종 모델 종합 비교**: 초기 Baseline부터 최신 아키텍처 적용 모델까지의 성능·효율 변화 종합 정리
 
-[x] 3,000회 / 10,000회 Baseline 학습 실험
+---
 
-[x] 모델 크기 변경 및 Dropout 정규화 실험
+## 9. References
 
-[x] Learning Rate 비교 실험 (1e-4, 3e-4, 5e-4) (#7)
+- [Attention Is All You Need (2017)](https://arxiv.org/abs/1706.03762)
+- [Language Models are Unsupervised Multitask Learners (GPT-2, 2019)](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
+- [RoFormer: Enhanced Transformer with Rotary Position Embedding (2021)](https://arxiv.org/abs/2104.09864)
+- [GLU Variants Improve Transformer (SwiGLU, 2020)](https://arxiv.org/abs/2002.05202)
+- [nanoGPT](https://github.com/karpathy/nanoGPT)
+- [HuggingFace Tokenizers Documentation](https://huggingface.co/docs/tokenizers)
+- [PyTorch Documentation](https://pytorch.org/docs/stable/index.html)
 
-[x] Custom BPE Tokenizer 도입 및 성능 비교 (#8)
+---
 
-[ ] 학습 최적화 및 모델 경량화 (FlashAttention, Weight Tying, Cosine Annealing, Best Checkpoint) (#9, 진행 중)
-
-[ ] 한국어 데이터셋 학습 적용
-
-[ ] 최종 모델 성능 종합 비교 및 분석
-
-8. Future Plans
-학습 파이프라인 최적화 검증 (#9): FlashAttention(scaled_dot_product_attention), Weight Tying, GELU, CosineAnnealingLR, Best Checkpoint 저장을 통해 학습 시간 단축 및 BPE 검증 손실 추가 개선
-
-한국어 말뭉치 사전학습: 한국어 데이터셋에 맞춘 Custom BPE(vocab_size 확장) 학습 및 한국어 텍스트 생성 품질 검증
-
-최신 LLM 아키텍처 확장: RoPE(Rotary Position Embedding), RMSNorm, SwiGLU 등 현대 오픈소스 LLM 구조 적용 실험
-
-9. References
-Attention Is All You Need (2017)
-
-Language Models are Unsupervised Multitask Learners (GPT-2, 2019)
-
-nanoGPT
-
-HuggingFace Tokenizers Documentation
-
-PyTorch Documentation
-
-This project is developed for educational purposes to understand and implement GPT architecture from scratch.
+**This project is developed for educational purposes to understand and implement GPT architecture from scratch.**
