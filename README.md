@@ -2,32 +2,32 @@
 
 **Building a Mini GPT from Scratch using PyTorch**
 
-PyTorch를 사용하여 GPT(Generative Pre-trained Transformer)의 핵심 구조를 처음부터 구현하는 프로젝트입니다.
+PyTorch를 사용하여 GPT(Generative Pre-trained Transformer)의 핵심 구조를 처음부터 구현하고, 하이퍼파라미터 튜닝·토크나이저 개선·아키텍처 최적화를 단계적으로 실험하는 프로젝트입니다.
 
-Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학습시키면서 언어 모델의 구조와 학습 과정을 탐구합니다.
+Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학습시키면서 언어 모델의 구조와 성능 변화를 탐구합니다.
 
 ---
 
 ## 1. Project Overview
 
-| 항목           | 내용                       |
-| ------------ | ------------------------ |
-| Project      | Mini GPT                 |
-| Framework    | PyTorch                  |
-| Language     | Python                   |
-| Environment  | Google Colab             |
-| Architecture | Decoder-Only Transformer |
-| Dataset      | Tiny Shakespeare         |
-| Tokenizer    | Character-level          |
-| Training     | From Scratch             |
+| 항목 | 내용 |
+| :--- | :--- |
+| **Project** | Mini GPT |
+| **Framework** | PyTorch |
+| **Language** | Python |
+| **Environment** | Google Colab (Tesla T4 GPU) |
+| **Architecture** | Decoder-Only Transformer |
+| **Dataset** | Tiny Shakespeare |
+| **Tokenizer** | Character-level (`65`) / Custom Byte-Level BPE (`1,000`) |
+| **Training** | From Scratch |
 
 ### Project Goals
 
-- Transformer의 핵심 구조 이해
-- Self-Attention 및 Multi-Head Attention 직접 구현
-- PyTorch를 활용한 GPT 모델 개발
-- 텍스트 데이터 학습 및 생성
-- 모델 크기와 학습 횟수에 따른 성능 비교
+- Transformer(Decoder-Only)의 핵심 구조 이해 및 직접 구현
+- Self-Attention, Multi-Head Attention, Feed Forward Network 설계
+- 모델 크기 확장 및 Dropout 정규화를 통한 과적합 제어
+- Learning Rate 탐색 및 Custom BPE Subword Tokenizer 도입 비교
+- 학습 파이프라인 최적화(FlashAttention, Weight Tying, LR Scheduler) 및 한국어 데이터셋 확장
 
 ---
 
@@ -37,80 +37,94 @@ Transformer의 작동 원리를 이해하고, 직접 모델을 구현하고 학�
 
 ### Architecture Components
 
-1. **Character-level Tokenizer**
-
-   - 문자를 정수로 변환
-   - 정수를 다시 문자로 복원
-
-2. **Embedding**
-
-   - Token Embedding
-   - Position Embedding
-
-3. **Self-Attention**
-
-   - Query, Key, Value 계산
-   - Causal Masking 적용
-
-4. **Multi-Head Attention**
-
-   - 여러 Attention Head를 병렬로 사용
-
-5. **Feed Forward Network**
-
-   - Linear Layer
-   - ReLU
-   - Dropout
-
-6. **Transformer Block**
-
-   - Layer Normalization
-   - Residual Connection
-   - Attention 및 Feed Forward
-
-7. **Language Model Head**
-
-   - 다음 토큰의 확률 예측
-   - Autoregressive Text Generation
+1. **Tokenizer**
+   - **Character-level Tokenizer (`vocab_size=65`)**: 문자 단위 정수 인코딩 및 복원
+   - **Custom BPE Tokenizer (`vocab_size=1,000`)**: HuggingFace `tokenizers` 기반 학습 데이터 전용 Byte-Level BPE 서브워드 토크나이저
+2. **Embedding & Regularization**
+   - Token Embedding + Position Embedding
+   - Embedding Dropout (`0.2`)
+3. **Causal Multi-Head Self-Attention**
+   - Query, Key, Value 선형 변환 및 Scaled Dot-Product Attention
+   - 미래 토큰 참조를 차단하는 Causal Masking 적용
+4. **Feed Forward Network (FFN)**
+   - Linear (`n_embd` → `4 * n_embd` → `n_embd`), 활성화 함수(`ReLU` / `GELU`), Dropout (`0.2`)
+5. **Transformer Block (Pre-LN)**
+   - Layer Normalization → Attention / FFN → Residual Connection
+6. **Language Model Head**
+   - 다음 토큰의 로짓(Logits) 예측 및 Autoregressive Text Generation (`Temperature` 샘플링)
 
 ---
 
 ## 3. Model Configuration
 
-### Baseline Model
+실험 단계별 주요 모델 설정 비교입니다.
 
-| Parameter           |   Value |
-| ------------------- | ------: |
-| Vocabulary Size     |      65 |
-| Embedding Dimension |     128 |
-| Attention Heads     |       4 |
-| Transformer Blocks  |       4 |
-| Batch Size          |      64 |
-| Block Size          |     128 |
-| Learning Rate       |  0.0003 |
-| Parameters          | 824,897 |
+| Parameter | Baseline | Scaled (Char) | Custom BPE |
+| :--- | :---: | :---: | :---: |
+| **Tokenizer** | Character | Character | Byte-Level BPE |
+| **Vocabulary Size** | 65 | 65 | 1,000 |
+| **Embedding Dimension (`n_embd`)** | 128 | 256 | 256 |
+| **Attention Heads (`num_heads`)** | 4 | 8 | 8 |
+| **Transformer Blocks (`num_layers`)** | 4 | 6 | 6 |
+| **Batch Size / Block Size** | 64 / 128 | 64 / 128 | 64 / 128 |
+| **Dropout / Embedding Dropout** | - | 0.2 / 0.2 | 0.2 / 0.2 |
+| **Learning Rate** | 3e-4 | 3e-4 | 3e-4 |
+| **Parameters** | 824,897 | 4,800,577 | 5,280,232 |
 
 ---
 
 ## 4. Experiments & Results
 
-현재까지 학습 횟수에 따른 성능을 비교했습니다.
+### 4.1 Iteration Comparison (Baseline)
+동일한 Baseline 모델(`824,897` 파라미터)에서 학습 반복 횟수에 따른 성능을 비교했습니다.
 
-### Training Results
+| Metric | 3,000 Iterations | 10,000 Iterations |
+| :--- | :---: | :---: |
+| **Parameters** | 824,897 | 824,897 |
+| **Train Loss** | 1.5702 | 1.3212 |
+| **Validation Loss** | 1.7422 | 1.5480 |
+| **Training Time** | 143.77 sec | 408.92 sec |
 
-| Metric          | 3,000 Iterations | 10,000 Iterations |
-| --------------- | ---------------: | ----------------: |
-| Parameters      |          824,897 |           824,897 |
-| Train Loss      |           1.5702 |            1.3212 |
-| Validation Loss |           1.7422 |            1.5480 |
-| Training Time   |       143.77 sec |        408.92 sec |
+- 학습 횟수를 10,000회로 늘리면서 Validation Loss가 약 **11.15% 개선**되었습니다.
 
-### Analysis
+---
 
-- 학습 횟수를 증가시키면서 Train Loss 감소
-- Validation Loss 약 11.15% 개선
-- 동일한 모델 구조와 파라미터 수 유지
-- 학습 횟수에 따른 텍스트 생성 품질 변화 확인
+### 4.2 Model Scaling & Dropout Regularization
+모델 용량을 `n_embd=256`, `num_heads=8`, `num_layers=6` (`4,800,577` 파라미터)로 확장하고, 과적합을 억제하기 위해 **Dropout(`0.2`) 및 Embedding Dropout(`0.2`)**을 적용했습니다.
+
+- **결과**: `lr=3e-4`, `10,000 Iterations` 기준 Best Validation Loss **`1.4774` (Step 8,500)** 달성
+
+---
+
+### 4.3 Learning Rate Comparison (`#7`)
+확장된 모델(`4,800,577` 파라미터, `Seed=1337`)을 기준으로 Learning Rate 3종(`1e-4`, `3e-4`, `5e-4`)을 비교했습니다.
+
+| Learning Rate | Final Train Loss | Final Val Loss | Best Val Loss (Step) | Training Time | 특징 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **1e-4** | 1.3613 | 1.5697 | 1.5697 (Step 10,000) | 1,615.74 sec | 안정적이나 수렴 속도가 느림 |
+| **3e-4** | 1.1658 | **1.4810** | 1.4774 (Step 8,500) | 1,613.84 sec | **수렴 속도와 후반부 안정성의 최적 균형** |
+| **5e-4** | **1.0889** | 1.4876 | **1.4694 (Step 8,500)** | 1,547.55 sec | 초반 수렴이 가장 빠르나 후반부 손실 반등 |
+
+- **결론**: 고정 학습률 환경에서 후반부 안정성과 일반화 성능(Train/Val 격차)이 가장 우수한 **`3e-4`를 최적 Learning Rate로 선정**했습니다.
+
+---
+
+### 4.4 Custom BPE Tokenizer (`#8`)
+기존 Character-level 토크나이저의 문맥 길이 제약과 철자 오류를 개선하기 위해, 검증 데이터 누수(Data Leakage)를 차단한 **Train Split 전용 Byte-Level BPE(`vocab_size=1,000`)**를 학습·적용했습니다.
+
+| Metric | Character-level (`#7`) | Custom BPE (`#8`) | 변화 및 분석 |
+| :--- | :---: | :---: | :--- |
+| **Vocabulary Size** | 65 | **1,000** | 서브워드 사전 구축 |
+| **Total Parameters** | 4,800,577 | **5,280,232** | 임베딩·출력층 확장 (+9.99%) |
+| **Total Tokens** | 1,115,394 | **463,623** | **2.41배 토큰 압축** (1토큰 ≈ 2.41글자) |
+| **Effective Context (`block_size=128`)** | 128 chars | **~308 chars** | 동일 창문 내 처리 문맥 **2.41배 확장** |
+| **Best Validation Loss** | 1.4774 (Step 8,500) | **3.3234 (Step 4,000)** | 실질 Epoch 증가로 조기 수렴 |
+| **Final Train / Val Loss** | 1.1658 / 1.4810 | **1.6512 / 3.6030** | Step 4,000 이후 과적합 진행 |
+| **Training Time** | 1,613.84 sec | **1,796.31 sec** | 출력층 연산 증가 (+11.3%) |
+
+- **핵심 분석**:
+  - 토큰 압축(2.41배)으로 `block_size=128`당 참조 문맥이 약 308자로 늘어나면서, 생성 텍스트의 **철자 오류가 대폭 감소하고 등장인물·대사 맥락의 일관성이 크게 향상**되었습니다.
+  - 동시에 10,000 Iteration당 실질 데이터 반복(Epoch)이 증가하여 Step 4,000에서 조기 수렴 후 후반부 과적합이 관찰되었으며, 이를 해결하기 위한 **최적화 및 경량화 실험(`#9`)**을 이어서 진행했습니다.
 
 ---
 
@@ -121,70 +135,18 @@ mini-GPT/
 │
 ├── notebooks/
 │   ├── mini_gpt_baseline_3000.ipynb
-│   └── mini_gpt_train_10000.ipynb
+│   ├── mini_gpt_train_10000.ipynb
+│   ├── mini_gpt_learning_rate_3e-4.ipynb
+│   ├── mini_gpt_learning_rate_5e-4.ipynb
+│   ├── mini_gpt_bpe.ipynb
+│   └── mini_gpt_bpe_opt.ipynb
+│
+├── bpe_tokenizer/
+│   ├── vocab.json
+│   └── merges.txt
 │
 ├── results/
 │
 ├── README.md
 │
 └── requirements.txt
-```
-
----
-
-## 6. Development Environment
-
-- Python
-- PyTorch
-- Google Colab
-- CUDA / GPU
-- GitHub
-
-### Dataset
-
-Tiny Shakespeare
-
-[https://github.com/karpathy/char-rnn](https://github.com/karpathy/char-rnn)
-
----
-
-## 7. Roadmap
-
-- [x] Tiny Shakespeare 데이터셋 준비
-- [x] Character-level Tokenizer 구현
-- [x] Self-Attention 구현
-- [x] Multi-Head Attention 구현
-- [x] Feed Forward Network 구현
-- [x] Transformer Block 구현
-- [x] GPT Language Model 구현
-- [x] 3,000회 학습 실험
-- [x] 10,000회 학습 실험
-- [ ] 모델 크기 변경 실험
-- [ ] Tokenizer 개선
-- [ ] 한국어 데이터셋 학습
-- [ ] 모델 성능 비교 및 분석
-
----
-
-## 8. Future Plans
-
-향후 다음과 같은 실험을 진행할 예정입니다.
-
-1. Embedding Dimension 및 Transformer Block 변경
-2. 모델 파라미터 수에 따른 성능 비교
-3. Character-level과 Subword Tokenizer 비교
-4. 한국어 데이터셋을 활용한 언어 모델 학습
-5. 모델 구조 및 학습 방법 개선
-
----
-
-## 9. References
-
-- [Attention Is All You Need (2017)](https://arxiv.org/abs/1706.03762)
-- [nanoGPT](https://github.com/karpathy/nanoGPT)
-- [PyTorch Documentation](https://pytorch.org/docs/stable/index.html)
-- [Tiny Shakespeare Dataset](https://github.com/karpathy/char-rnn)
-
----
-
-**This project is developed for educational purposes to understand and implement GPT architecture from scratch.**
