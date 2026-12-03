@@ -150,3 +150,62 @@ mini-GPT/
 ├── README.md
 │
 └── requirements.txt
+
+6. Development Environment
+Language & Framework: Python 3, PyTorch
+
+Tokenizer: HuggingFace tokenizers
+
+Hardware / Platform: Google Colab (Tesla T4 GPU, CUDA)
+
+Version Control: Git / GitHub
+
+Dataset
+Tiny Shakespeare (1,115,394 characters)
+
+https://github.com/karpathy/char-rnn
+
+7. Roadmap
+[x] Tiny Shakespeare 데이터셋 준비
+
+[x] Character-level Tokenizer 구현
+
+[x] Self-Attention & Multi-Head Attention 구현
+
+[x] Feed Forward Network & Transformer Block 구현
+
+[x] GPT Language Model 구현
+
+[x] 3,000회 / 10,000회 Baseline 학습 실험
+
+[x] 모델 크기 변경 및 Dropout 정규화 실험
+
+[x] Learning Rate 비교 실험 (1e-4, 3e-4, 5e-4) (#7)
+
+[x] Custom BPE Tokenizer 도입 및 성능 비교 (#8)
+
+[ ] 학습 최적화 및 모델 경량화 (FlashAttention, Weight Tying, Cosine Annealing, Best Checkpoint) (#9, 진행 중)
+
+[ ] 한국어 데이터셋 학습 적용
+
+[ ] 최종 모델 성능 종합 비교 및 분석
+
+8. Future Plans
+학습 파이프라인 최적화 검증 (#9): FlashAttention(scaled_dot_product_attention), Weight Tying, GELU, CosineAnnealingLR, Best Checkpoint 저장을 통해 학습 시간 단축 및 BPE 검증 손실 추가 개선
+
+한국어 말뭉치 사전학습: 한국어 데이터셋에 맞춘 Custom BPE(vocab_size 확장) 학습 및 한국어 텍스트 생성 품질 검증
+
+최신 LLM 아키텍처 확장: RoPE(Rotary Position Embedding), RMSNorm, SwiGLU 등 현대 오픈소스 LLM 구조 적용 실험
+
+9. References
+Attention Is All You Need (2017)
+
+Language Models are Unsupervised Multitask Learners (GPT-2, 2019)
+
+nanoGPT
+
+HuggingFace Tokenizers Documentation
+
+PyTorch Documentation
+
+This project is developed for educational purposes to understand and implement GPT architecture from scratch.
