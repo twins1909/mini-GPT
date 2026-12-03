@@ -184,6 +184,7 @@ Tiny Shakespeare (`1,115,394` characters)
 
 ## 7. Roadmap
 
+### Phase 1: Pre-Training & Architecture (사전학습 및 구조 고도화)
 - [x] Tiny Shakespeare 데이터셋 준비
 - [x] Character-level Tokenizer 구현
 - [x] Self-Attention & Multi-Head Attention 구현
@@ -198,13 +199,26 @@ Tiny Shakespeare (`1,115,394` characters)
 - [ ] 한국어 데이터셋 학습 적용
 - [ ] 최종 모델 성능 종합 비교 및 분석
 
+### Phase 2: Post-Training & Engineering (추론 최적화 및 확장 계획)
+- [ ] **추론 엔진 고도화**: KV Cache 구현 및 Top-k / Top-p (Nucleus) 샘플링, Repetition Penalty 적용
+- [ ] **대화형 모델 파인튜닝**: 한국어 Q&A 데이터셋 기반 SFT(Supervised Fine-Tuning) 및 LoRA 직접 구현
+- [ ] **선호도 정렬 심화**: 보상 모델 없는 DPO(Direct Preference Optimization) 손실 함수 구현 및 실험
+- [ ] **코드 모듈화 및 웹 데모**: 노트북(`.ipynb`) 코드를 `.py` 모듈(`model.py`, `train.py`, `generate.py`)로 리팩토링 및 경량 웹 UI(Gradio/Streamlit) 연동
+
 ---
 
 ## 8. Future Plans
 
+### 단기 로드맵 (Pre-Training 마무리)
 1. **최신 LLM 아키텍처 현대화 (`#10`)**: RoPE(Rotary Position Embedding), RMSNorm, SwiGLU를 적용하여 현대 오픈소스 LLM(Llama/Gemma 계열) 구조로 업그레이드 및 성능 검증
 2. **한국어 말뭉치 사전학습**: 완성된 아키텍처와 한국어 전용 Custom BPE(`vocab_size` 확장)를 적용한 한국어 텍스트 생성 실험
 3. **최종 모델 종합 비교**: 초기 Baseline부터 최신 아키텍처 적용 모델까지의 성능·효율 변화 종합 정리
+
+### 중장기 확장 계획 (Post-Training & Serving)
+4. **추론 최적화 (KV Cache & 디코딩 전략)**: 과거 토큰의 Key·Value 텐서를 캐싱하여 토큰 생성 속도를 개선하고, **Top-k / Top-p 샘플링**과 **Repetition Penalty**를 적용해 문장 품질 향상
+5. **SFT & LoRA 직접 구현**: 질문 구간 Loss Masking이 적용된 **SFT(지도 미세조정)**와 저차원 행렬 분해 기반 **LoRA(`LoRALinear`)**를 PyTorch로 직접 구현하여 대화형 챗봇 모델로 확장
+6. **DPO (Direct Preference Optimization) 실험**: Chosen/Rejected 응답 쌍을 활용한 선호도 정렬 손실 함수 구현
+7. **프로젝트 모듈화 및 인터랙티브 데모**: 학습·추론 파이프라인을 `.py` 모듈로 분리하고 **Gradio / Streamlit** 기반 실시간 텍스트 생성 데모 구축
 
 ---
 
@@ -214,6 +228,8 @@ Tiny Shakespeare (`1,115,394` characters)
 - [Language Models are Unsupervised Multitask Learners (GPT-2, 2019)](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
 - [RoFormer: Enhanced Transformer with Rotary Position Embedding (2021)](https://arxiv.org/abs/2104.09864)
 - [GLU Variants Improve Transformer (SwiGLU, 2020)](https://arxiv.org/abs/2002.05202)
+- [LoRA: Low-Rank Adaptation of Large Language Models (2021)](https://arxiv.org/abs/2106.09685)
+- [Direct Preference Optimization (DPO, 2023)](https://arxiv.org/abs/2305.18290)
 - [nanoGPT](https://github.com/karpathy/nanoGPT)
 - [HuggingFace Tokenizers Documentation](https://huggingface.co/docs/tokenizers)
 - [PyTorch Documentation](https://pytorch.org/docs/stable/index.html)
